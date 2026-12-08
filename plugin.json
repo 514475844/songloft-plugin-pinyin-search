@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/songloft-org/plugin-toolchain/main/schemas/plugin.schema.json",
+  "name": "拼音搜索",
+  "version": "0.1.0",
+  "description": "按拼音全拼、首字母或汉字搜索曲库，支持跨歌名/歌手字段组合检索，实时过滤、点击播放。索引在浏览器本地构建，不写服务器。",
+  "author": "514475844",
+  "homepage": "https://github.com/514475844/songloft-plugin-pinyin-search",
+  "license": "Apache-2.0",
+  "icon": "icon.svg",
+  "entryPath": "pinyin-search",
+  "main": "main.js",
+  "minHostVersion": "1.3.0",
+  "renderEngine": "webview",
+  "permissions": [
+    "songs.read"
+  ],
+  "staticHash": false,
+  "publicPaths": [
+    "static/"
+  ],
+  "updateUrl": "https://raw.githubusercontent.com/514475844/songloft-plugin-pinyin-search/main/plugin.json",
+  "download_url": "https://github.com/514475844/songloft-plugin-pinyin-search/releases/download/v0.1.0/pinyin-search.jsplugin.zip",
+  "entryHash": "f3de67426feeabdb047e1858ec4e6a65f1ef887bf14ddbfd5342d147e172a6d3",
+  "zipHash": "d2ce2c8b8c22c2e06b640818ceed744776d18a3182490237891897639ad3b1b4"
+}

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拼音搜索</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; font-size: 14px; padding: 16px; max-width: 960px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { opacity: .65; font-size: 12px; margin-bottom: 16px; }
+  .searchbar { display: flex; gap: 8px; margin-bottom: 12px; }
+  #q { flex: 1; padding: 10px 12px; font-size: 15px; border: 1px solid var(--md-outline-variant, #8886); border-radius: 8px; background: transparent; color: inherit; }
+  #q:focus { outline: 2px solid #4a90d9; outline-offset: -1px; }
+  button { padding: 8px 14px; border: 1px solid var(--md-outline-variant, #8886); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+  button:hover { background: #4a90d911; }
+  .status { font-size: 12px; opacity: .7; margin-bottom: 10px; min-height: 18px; }
+  .status.err { color: #e57373; opacity: 1; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-bottom: 1px solid #8883; cursor: pointer; }
+  .row:hover { background: #4a90d911; }
+  .row .idx { width: 28px; opacity: .45; font-variant-numeric: tabular-nums; text-align: right; font-size: 12px; }
+  .row .info { flex: 1; min-width: 0; }
+  .row .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .a { opacity: .7; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .d { opacity: .55; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .py { opacity: .5; font-size: 11px; }
+  .empty { padding: 40px 10px; text-align: center; opacity: .55; }
+  .hint { font-size: 12px; opacity: .6; line-height: 1.7; margin-top: 16px; border-top: 1px solid #8883; padding-top: 12px; }
+  audio { width: 100%; margin-top: 12px; }
+  .chip { display:inline-block; padding:1px 7px; border:1px solid #8886; border-radius:10px; font-size:11px; opacity:.7; margin-left:6px; }
+</style>
+</head>
+<body>
+<h1>拼音搜索 <span class="chip" id="cnt"></span></h1>
+<div class="sub">支持汉字、全拼、首字母，例如「周杰伦」「zhoujielun」「zjl」</div>
+<div class="searchbar">
+  <input id="q" type="text" placeholder="输入歌名 / 歌手，支持拼音与首字母…" autocomplete="off" spellcheck="false">
+  <button id="reload" title="重新读取曲库">刷新索引</button>
+</div>
+<div class="status" id="status">正在加载曲库…</div>
+<div id="list"></div>
+<div class="hint">
+  <b>用法</b>：直接输入即可实时搜索；拼音不区分大小写。全拼如 <code>qingtian</code>、首字母如 <code>qt</code>、汉字如 <code>晴天</code> 都能命中。<br>
+  点列表项开始播放；多音字（如「重庆」）以常用读音索引，用汉字搜索不受影响。<br>
+  索引只在浏览器内存里构建，不写入服务器；点「刷新索引」可重新读取曲库。
+</div>
+<audio id="player" controls style="display:none"></audio>
+
+<script src="pinyin.js"></script>
+<script src="common.js"></script>
+<script>
+'use strict';
+var C = window.WbCommon, P = window.PinyinLib;
+var $ = function(id){ return document.getElementById(id); };
+var songs = [], indexed = [];
+var qEl = $('q'), statusEl = $('status'), listEl = $('list'), cntEl = $('cnt');
+var player = $('player');
+
+function buildIndex(){
+  indexed = songs.map(function(s, i){
+    var ti = P.convert(s.title || ''), ar = P.convert(s.artist || ''), al = P.convert(s.album || '');
+    // 把歌名+歌手的全拼/首字母连起来，支持「zhoujielun qingtian」这类跨字段组合
+    return {
+      i: i,
+      title: (s.title||'').toLowerCase(),
+      artist: (s.artist||'').toLowerCase(),
+      album: (s.album||'').toLowerCase(),
+      pyFull: ti.full + ' ' + ar.full + ' ' + al.full,
+      pyInit: ti.initials + ' ' + ar.initials + ' ' + al.initials,
+      pyTitleFull: ti.full, pyTitleInit: ti.initials,
+      pyArtistFull: ar.full, pyArtistInit: ar.initials
+    };
+  });
+}
+
+function load(){
+  statusEl.className = 'status';
+  statusEl.textContent = '正在读取曲库…';
+  C.loadAllSongs(function(got, total){ statusEl.textContent = '已读取 ' + got + (total ? ' / ' + total : '') + ' 首…'; })
+    .then(function(all){
+      songs = all || [];
+      buildIndex();
+      cntEl.textContent = songs.length + ' 首';
+      statusEl.textContent = '索引就绪，共 ' + songs.length + ' 首';
+      render();
+    })
+    .catch(function(e){
+      statusEl.className = 'status err';
+      statusEl.textContent = '读取失败：' + e.message;
+    });
+}
+
+// 搜索词切分成 token（空格分隔），每个 token 必须命中字段的任意一种形式
+function search(raw){
+  var q = (raw||'').trim().toLowerCase();
+  if (!q) return indexed.slice(0, 200);
+  var terms = q.split(/\s+/).filter(Boolean);
+  return indexed.filter(function(x){
+    return terms.every(function(t){
+      return x.title.indexOf(t) >= 0 || x.artist.indexOf(t) >= 0 || x.album.indexOf(t) >= 0 ||
+             x.pyFull.indexOf(t) >= 0 || x.pyInit.indexOf(t) >= 0 ||
+             x.pyTitleFull.indexOf(t) >= 0 || x.pyTitleInit.indexOf(t) >= 0 ||
+             x.pyArtistFull.indexOf(t) >= 0 || x.pyArtistInit.indexOf(t) >= 0;
+    });
+  });
+}
+
+function render(){
+  var q = qEl.value;
+  var hits = search(q);
+  var cap = Math.min(hits.length, 300);
+  if (!cap){
+    listEl.innerHTML = '<div class="empty">' + (q ? '没有找到匹配的歌曲' : '曲库为空') + '</div>';
+    return;
+  }
+  var html = '';
+  for (var n = 0; n < cap; n++){
+    var x = hits[n], s = songs[x.i];
+    var py = P.convert(s.title||'');
+    html += '<div class="row" data-id="' + s.id + '">' +
+      '<div class="idx">' + (n+1) + '</div>' +
+      '<div class="info"><div class="t">' + C.escapeHtml(s.title) + ' <span class="py">' + C.escapeHtml(py.full) + '</span></div>' +
+      '<div class="a">' + C.escapeHtml(s.artist) + (s.album ? ' · ' + C.escapeHtml(s.album) : '') + '</div></div>' +
+      '<div class="d">' + C.fmtDuration(s.duration) + '</div></div>';
+  }
+  if (hits.length > cap) html += '<div class="empty">仅显示前 ' + cap + ' 条，共 ' + hits.length + ' 条匹配</div>';
+  listEl.innerHTML = html;
+}
+
+listEl.addEventListener('click', function(e){
+  var row = e.target.closest('.row');
+  if (!row) return;
+  var id = row.getAttribute('data-id');
+  player.src = C.playURL(id);
+  player.style.display = 'block';
+  player.play().catch(function(){});
+});
+qEl.addEventListener('input', render);
+$('reload').addEventListener('click', load);
+load();
+</script>
+</body>
+</html>
